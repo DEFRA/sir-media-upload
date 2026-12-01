@@ -149,5 +149,6 @@ const validate = async (thumbnails = []) => {
 export default {
   validate,
   shouldBlockImage,
-  validateWithRetry
+  validateWithRetry,
+  getAccessToken
 }

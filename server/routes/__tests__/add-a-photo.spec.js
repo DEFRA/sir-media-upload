@@ -10,6 +10,12 @@ import heicConvert from 'heic-convert'
 import * as addPhoto from '../media/add-a-photo.js'
 import { getUploadContainerClient } from '../../services/blob-storage.js'
 import config from '../../utils/config.js'
+import provenanceChecker from '../../services/provenance-checker.js'
+
+jest.mock('../../services/provenance-checker.js', () => ({
+  __esModule: true,
+  default: { start: jest.fn() }
+}))
 
 jest.mock('../../services/blob-storage.js', () => ({
   getUploadContainerClient: jest.fn()
@@ -57,6 +63,7 @@ const header = 'Add a photo'
 
 describe(baseUrl, () => {
   beforeEach(() => {
+    provenanceChecker.start.mockResolvedValue({ status: 'failed' })
     getUploadContainerClient.mockResolvedValue({
       getBlockBlobClient: () => ({
         uploadData: () => Promise.resolve(),
@@ -132,6 +139,34 @@ describe(baseUrl, () => {
   })
 
   describe('POST', () => {
+    it('retains the malware-cleared original while provenance is pending', async () => {
+      const deleteIfExists = jest.fn().mockResolvedValue({ succeeded: true })
+      const original = {
+        name: 'quarantine/provenance/test-session-id/original.png',
+        uploadData: jest.fn().mockResolvedValue(),
+        getTags: jest.fn().mockResolvedValue({ tags: { 'Malware Scanning scan result': 'No threats found' } }),
+        deleteIfExists
+      }
+      const container = { getBlockBlobClient: jest.fn().mockReturnValue(original) }
+      getUploadContainerClient.mockResolvedValue(container)
+      const pending = { status: 'pending', operationId: 'abc', blobPath: original.name, startedAt: Date.now() }
+      provenanceChecker.start.mockImplementation(async () => {
+        expect(original.getTags).toHaveBeenCalled()
+        return pending
+      })
+      const form = createForm('original.png', mockValidPng, 'image/png')
+      const response = await submitPostRequest({
+        url,
+        payload: form.getBuffer(),
+        headers: form.getHeaders()
+      }, 302)
+
+      expect(container.getBlockBlobClient.mock.calls[0][0]).toMatch(/^quarantine\/provenance\/test-session-id\/\.scan-.+\.png$/)
+      expect(provenanceChecker.start).toHaveBeenCalledWith(original, '.png')
+      expect(deleteIfExists).not.toHaveBeenCalled()
+      expect(response.request.yar.get('existing-uploads')['test-session-id'].thumbnails[0].provenance).toEqual(pending)
+    })
+
     it('should redirect to link-used when sirid is missing', async () => {
       const form = createForm('valid.png', mockValidPng, 'image/png')
       const response = await submitPostRequest({

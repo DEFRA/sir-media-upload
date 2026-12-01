@@ -82,3 +82,35 @@ Array.prototype.forEach.call(jsElements, function (element) {
 
 // Initialise analytics tracking and associated cookies
 analytics()
+
+const provenancePoll = document.getElementById('provenance-poll')
+if (provenancePoll) {
+  const pollProvenance = async () => {
+    try {
+      const response = await fetch(provenancePoll.dataset.url, { cache: 'no-store' })
+      if (!response.ok) throw new Error('Provenance status request failed')
+      const photos = await response.json()
+      let pending = false
+      document.querySelectorAll('[data-provenance-index]').forEach(element => {
+        const provenance = photos[Number(element.dataset.provenanceIndex)]
+        if (!provenance) return
+        if (provenance.status === 'pending') {
+          pending = true
+        } else if (provenance.status === 'complete') {
+          element.querySelector('[data-provenance-status]').textContent = 'Check complete.'
+          element.querySelector('[data-provenance-result]').textContent = JSON.stringify(provenance.result, null, 2)
+        } else if (provenance.status === 'failed') {
+          element.querySelector('[data-provenance-status]').textContent = 'The provenance check could not be completed.'
+        }
+      })
+      if (pending) {
+        window.setTimeout(pollProvenance, 5000)
+      } else {
+        provenancePoll.hidden = true
+      }
+    } catch (error) {
+      console.error('Unable to update provenance results', error)
+    }
+  }
+  window.setTimeout(pollProvenance, 5000)
+}

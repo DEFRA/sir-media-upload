@@ -6,6 +6,9 @@ import path from 'node:path'
 import dirname from '../../../dirname.cjs'
 import { getUploadContainerClient } from '../../services/blob-storage.js'
 import { fileMalwareCheck } from '../../services/file-malware-checker.js'
+import provenanceChecker from '../../services/provenance-checker.js'
+import config from '../../utils/config.js'
+import { randomUUID } from 'node:crypto'
 import { extractImageMetadata } from '../../utils/image-metadata-helpers.js'
 import { addSirIdToQueryString, hasValidSirId, getThumbnailsBySirId, addThumbnailBySirId, getInvalidSirIdRedirectUrl } from '../../utils/upload-session-helpers.js'
 
@@ -202,7 +205,9 @@ async function handleFileUpload (request, uploadId) {
   const originalExt = path.extname(file.hapi.filename).toLowerCase()
 
   // 2. Malware check: upload to quarantine first, Azure scans via tags, then process if clean
-  const scanFilePath = `quarantine/${uploadId}/.scan-${Date.now()}${originalExt}`
+  const scanFilePath = config.provenanceDetectionEnabled
+    ? `quarantine/provenance/${uploadId}/.scan-${randomUUID()}${originalExt}`
+    : `quarantine/${uploadId}/.scan-${Date.now()}${originalExt}`
   const scanBlobClient = containerClient.getBlockBlobClient(scanFilePath)
   await scanBlobClient.uploadData(fileBuffer)
 
@@ -217,63 +222,69 @@ async function handleFileUpload (request, uploadId) {
     }
     throw malwareError
   }
-  // Delete the temp scan file after passing scan
-  await scanBlobClient.deleteIfExists()
+  let retainScanBlob = false
+  try {
+    // 3. Convert image type
+    const convertedImage = await convertImageType(fileBuffer, file)
 
-  // 3. Convert image type
-  const convertedImage = await convertImageType(fileBuffer, file)
-
-  // 4. Resize images that exceed the AI checker limits before storing them
-  const metadata = await sharp(convertedImage.buffer).metadata()
-  const exceedsMaxDimension = (metadata.width && metadata.width > MAX_IMAGE_DIMENSION) ||
+    // 4. Resize images that exceed the AI checker limits before storing them
+    const metadata = await sharp(convertedImage.buffer).metadata()
+    const exceedsMaxDimension = (metadata.width && metadata.width > MAX_IMAGE_DIMENSION) ||
     (metadata.height && metadata.height > MAX_IMAGE_DIMENSION)
-  const imageForStorage = !isLessThanMaxBase64Size(convertedImage.buffer) || exceedsMaxDimension
-    ? await convertImageSize(convertedImage.buffer, convertedImage.extension, 0, metadata, exceedsMaxDimension)
-    : convertedImage
-  const { buffer: convertedBuffer, extension } = imageForStorage
+    const imageForStorage = !isLessThanMaxBase64Size(convertedImage.buffer) || exceedsMaxDimension
+      ? await convertImageSize(convertedImage.buffer, convertedImage.extension, 0, metadata, exceedsMaxDimension)
+      : convertedImage
+    const { buffer: convertedBuffer, extension } = imageForStorage
 
-  // 5. Create thumbnail from converted image
-  const thumbnail = await sharp(convertedBuffer)
-    .resize({ width: 200 })
-    .toBuffer()
+    // 5. Create thumbnail from converted image
+    const thumbnail = await sharp(convertedBuffer)
+      .resize({ width: 200 })
+      .toBuffer()
 
-  const existingNames = getThumbnailsBySirId(request).map(t => t.finalFilename)
-  const findUniqueName = (blobPath, count = 2) => {
-    if (!existingNames.includes(blobPath)) {
-      return blobPath
+    const existingNames = getThumbnailsBySirId(request).map(t => t.finalFilename)
+    const findUniqueName = (blobPath, count = 2) => {
+      if (!existingNames.includes(blobPath)) {
+        return blobPath
+      }
+      return findUniqueName(`quarantine/${uploadId}/${originalName}-${count}${extension}`, count + 1)
     }
-    return findUniqueName(`quarantine/${uploadId}/${originalName}-${count}${extension}`, count + 1)
-  }
 
-  const finalFilename = findUniqueName(`quarantine/${uploadId}/${originalName}${extension}`)
-  const thumbnailBlobPath = `${finalFilename.slice(0, finalFilename.length - extension.length)}-thumbnail${extension}`
+    const finalFilename = findUniqueName(`quarantine/${uploadId}/${originalName}${extension}`)
+    const thumbnailBlobPath = `${finalFilename.slice(0, finalFilename.length - extension.length)}-thumbnail${extension}`
 
-  // 6. Upload converted image and thumbnail to same container/folder
-  await containerClient
-    .getBlockBlobClient(finalFilename)
-    .uploadData(convertedBuffer)
+    // 6. Upload converted image and thumbnail to same container/folder
+    await containerClient
+      .getBlockBlobClient(finalFilename)
+      .uploadData(convertedBuffer)
 
-  await containerClient
-    .getBlockBlobClient(thumbnailBlobPath)
-    .uploadData(thumbnail)
+    await containerClient
+      .getBlockBlobClient(thumbnailBlobPath)
+      .uploadData(thumbnail)
 
-  // Save local thumbnail file
-  const uniqueBaseName = finalFilename.split('/').pop().replace(extension, '')
-  const thumbnailName = `${uniqueBaseName}-thumbnail${extension}`
-  const thumbDir = path.join(dirname, `server/public/build/thumbnails/${uploadId}`)
-  if (!fs.existsSync(thumbDir)) {
-    fs.mkdirSync(thumbDir, { recursive: true })
-  }
-  fs.writeFileSync(path.join(thumbDir, thumbnailName), thumbnail)
+    // Save local thumbnail file
+    const uniqueBaseName = finalFilename.split('/').pop().replace(extension, '')
+    const thumbnailName = `${uniqueBaseName}-thumbnail${extension}`
+    const thumbDir = path.join(dirname, `server/public/build/thumbnails/${uploadId}`)
+    if (!fs.existsSync(thumbDir)) {
+      fs.mkdirSync(thumbDir, { recursive: true })
+    }
+    fs.writeFileSync(path.join(thumbDir, thumbnailName), thumbnail)
 
-  return {
-    finalFilename,
-    fileSizeBytes: convertedBuffer.length,
-    thumbnailBlobPath,
-    localFilename: `${uploadId}/${thumbnailName}`,
-    localThumbnailDir: thumbDir,
-    dateTaken,
-    geotag
+    const provenance = await provenanceChecker.start(scanBlobClient, originalExt)
+    retainScanBlob = provenance?.status === 'pending'
+
+    return {
+      finalFilename,
+      fileSizeBytes: convertedBuffer.length,
+      thumbnailBlobPath,
+      localFilename: `${uploadId}/${thumbnailName}`,
+      localThumbnailDir: thumbDir,
+      dateTaken,
+      geotag,
+      provenance
+    }
+  } finally {
+    if (!retainScanBlob) await scanBlobClient.deleteIfExists()
   }
 }
 
@@ -312,9 +323,9 @@ const handlers = {
     }
 
     try {
-      const { finalFilename, fileSizeBytes, thumbnailBlobPath, localFilename, localThumbnailDir, dateTaken, geotag } = await handleFileUpload(request, uploadId)
+      const { finalFilename, fileSizeBytes, thumbnailBlobPath, localFilename, localThumbnailDir, dateTaken, geotag, provenance } = await handleFileUpload(request, uploadId)
       const thumbLoc = `/public/thumbnails/${localFilename}`
-      addThumbnailBySirId(request, { finalFilename, thumbLoc, thumbnailBlobPath, fileSizeBytes, localThumbnailDir, dateTaken, geotag })
+      addThumbnailBySirId(request, { finalFilename, thumbLoc, thumbnailBlobPath, fileSizeBytes, localThumbnailDir, dateTaken, geotag, provenance })
 
       const redirectUrl = addSirIdToQueryString(request, constants.routes.YOUR_PHOTOS)
 
