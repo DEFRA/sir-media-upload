@@ -49,15 +49,7 @@ const callAIContentSafetyAPIM = async (accessToken, imageUrl) => {
 
     return response.payload
   } catch (err) {
-    const apiError = err.data?.payload?.error
-    const message = apiError?.message ?? err.message
-    console.error('Error calling AI Content Safety API', JSON.stringify({
-      statusCode: err.output?.statusCode,
-      code: apiError?.code,
-      message: message.replace(/https?:\/\/\S+/gi, '[URL omitted]'),
-      requestId: err.data?.headers?.['apim-request-id'],
-      correlationId: err.data?.headers?.['x-correlation-id']
-    }))
+    console.error('Error calling AI Content Safety API', err)
     return null
   }
 }
@@ -90,8 +82,6 @@ const buildAIFailResult = (errorMessage = 'AI validation failed') => ({
 
 const validateSingleImage = async (containerClient, image, accessToken) => {
   const imageUrl = containerClient.getBlobClient(image.finalFilename).url
-  const blobUrl = new URL(imageUrl)
-  console.log(`Calling Content Safety API using blob URL: ${blobUrl.origin}${blobUrl.pathname} (Content Safety managed identity required)`)
   const result = await callAIContentSafetyAPIM(accessToken, imageUrl)
 
   if (!result?.categoriesAnalysis) {
