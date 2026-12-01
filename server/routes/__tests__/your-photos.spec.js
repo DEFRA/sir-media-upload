@@ -4,7 +4,6 @@ import constants from '../../utils/constants.js'
 import fs from 'node:fs'
 import { getUploadContainerClient } from '../../services/blob-storage.js'
 import config from '../../utils/config.js'
-import provenanceChecker from '../../services/provenance-checker.js'
 
 jest.mock('../../services/blob-storage.js', () => ({
   getUploadContainerClient: jest.fn()
@@ -125,47 +124,6 @@ describe(baseUrl, () => {
       expect(response.payload).toContain('photo2.jpg')
       expect(response.payload).toContain(`${config.appPathPrefix}/public/thumbnails/upload-id-0.png`)
       expect(response.payload).toContain(`${config.appPathPrefix}/public/thumbnails/upload-id-1.jpg`)
-    })
-
-    it('shows the returned provenance result under its photo and escapes it', async () => {
-      const thumbnails = [{
-        ...mockThumbnails[0],
-        provenance: { status: 'complete', result: { outcome: 'ProvenanceDetected', provider: '<script>' } }
-      }]
-      const response = await submitGetRequest({ url }, header, constants.statusCodes.OK, {
-        'existing-uploads': { 'test-session-id': { thumbnails } }
-      })
-      expect(response.payload).toContain('ProvenanceDetected')
-      expect(response.payload).toContain('&lt;script&gt;')
-      expect(response.payload).toContain('does not mean an image was not AI-generated')
-    })
-
-    it('updates pending provenance and deletes the original after completion', async () => {
-      jest.spyOn(provenanceChecker, 'check').mockResolvedValue({
-        status: 'complete',
-        result: { outcome: 'NoProvenanceDetected' }
-      })
-      const thumbnails = [{
-        ...mockThumbnails[0],
-        provenance: { status: 'pending', blobPath: 'quarantine/provenance/original.jpg', operationId: 'abc', startedAt: Date.now() }
-      }]
-      const response = await submitGetRequest({ url: `${baseUrl}/provenance?sirid=test-session-id` }, null, 200, {
-        'existing-uploads': { 'test-session-id': { thumbnails } }
-      })
-      expect(JSON.parse(response.payload)).toEqual([{ status: 'complete', result: { outcome: 'NoProvenanceDetected' } }])
-      expect(state.mockDeleteIfExists).toHaveBeenCalledTimes(1)
-      expect(getUpdatedThumbnails(response)[0].provenance.status).toBe('complete')
-    })
-
-    it('keeps the original while the provenance operation is pending', async () => {
-      const pending = { status: 'pending', blobPath: 'quarantine/provenance/original.jpg', operationId: 'abc', startedAt: Date.now() }
-      jest.spyOn(provenanceChecker, 'check').mockResolvedValue(pending)
-      const response = await submitGetRequest({ url }, header, 200, {
-        'existing-uploads': { 'test-session-id': { thumbnails: [{ ...mockThumbnails[0], provenance: pending }] } }
-      })
-      expect(response.payload).toContain('Checking image provenance')
-      expect(response.payload).toContain('Refresh to check provenance results')
-      expect(state.mockDeleteIfExists).not.toHaveBeenCalled()
     })
 
     it('should show "Add a photo" link when no photos added', async () => {

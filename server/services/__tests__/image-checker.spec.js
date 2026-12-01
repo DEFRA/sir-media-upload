@@ -37,7 +37,6 @@ describe('image-checker', () => {
     config.apimAISecret = 'client-secret'
     config.apimAITenantId = 'tenant-id'
     config.apimAIEndpoint = 'example-apim.contoso.net'
-    blobStorage.getAIImageBlobUrl.mockReturnValue('https://storage-account/sir-media-uploads/a.jpg?sv=test&sp=r')
   })
 
   it('returns skipped when thumbnails are empty', async () => {
@@ -66,7 +65,7 @@ describe('image-checker', () => {
     expect(wreck.post).toHaveBeenCalledTimes(2)
   })
 
-  it('sends the blob URL to the AI checker', async () => {
+  it('sends the plain blob URL to the AI checker without generating a SAS token', async () => {
     const container = createContainer()
     mockTokenCall()
     mockImageAnalyzeCall([])
@@ -76,10 +75,8 @@ describe('image-checker', () => {
 
     const imageAnalyzeCallArgs = wreck.post.mock.calls[1]
     const payload = JSON.parse(imageAnalyzeCallArgs[1].payload)
-    expect(blobStorage.getAIImageBlobUrl).toHaveBeenCalledWith({
-      url: 'https://storage-account/sir-media-uploads/a.jpg'
-    })
-    expect(payload.image).toEqual({ blobUrl: 'https://storage-account/sir-media-uploads/a.jpg?sv=test&sp=r' })
+    expect(blobStorage.getAIImageBlobUrl).not.toHaveBeenCalled()
+    expect(payload.image).toEqual({ blobUrl: 'https://storage-account/sir-media-uploads/a.jpg' })
   })
 
   it('returns severityScores with all categories at 0 when nothing detected', async () => {
@@ -177,6 +174,49 @@ describe('image-checker', () => {
     expect(consoleSpy).toHaveBeenCalledWith(
       expect.stringContaining('Content Safety severity scores for test-image.jpg: Hate:4')
     )
+    consoleSpy.mockRestore()
+  })
+
+  it('logs the blob URL without exposing its SAS query string', async () => {
+    const consoleSpy = jest.spyOn(console, 'log').mockImplementation()
+    const container = createContainer()
+    container.getBlobClient.mockReturnValue({ url: 'https://storage-account/sir-media-uploads/a.jpg?sig=secret-signature' })
+    mockTokenCall()
+    mockImageAnalyzeCall([])
+    blobStorage.getUploadContainerClient.mockResolvedValue(container)
+
+    await imageChecker.validate([{ finalFilename: 'a.jpg' }])
+
+    expect(consoleSpy).toHaveBeenCalledWith(
+      'Calling Content Safety API using blob URL: https://storage-account/sir-media-uploads/a.jpg (Content Safety managed identity required)'
+    )
+    expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain('secret-signature')
+    consoleSpy.mockRestore()
+  })
+
+  it('logs Azure error details without exposing signed URLs or request credentials', async () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation()
+    const error = Object.assign(new Error('Response Error: 400 Bad Request'), {
+      output: { statusCode: 400 },
+      data: {
+        headers: { 'apim-request-id': 'request-123', 'x-correlation-id': 'correlation-123' },
+        payload: { error: { code: 'InvalidRequest', message: 'Cannot read https://storage.example/photo.jpg?sig=secret-signature' } },
+        res: { req: { headers: { Authorization: 'Bearer secret-token' } } }
+      }
+    })
+    wreck.post.mockRejectedValue(error)
+
+    await imageChecker.validateWithRetry(createContainer(), { finalFilename: 'a.jpg' }, 'secret-token', 1)
+
+    expect(consoleSpy).toHaveBeenCalledWith('Error calling AI Content Safety API', JSON.stringify({
+      statusCode: 400,
+      code: 'InvalidRequest',
+      message: 'Cannot read [URL omitted]',
+      requestId: 'request-123',
+      correlationId: 'correlation-123'
+    }))
+    expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain('secret-signature')
+    expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain('secret-token')
     consoleSpy.mockRestore()
   })
 

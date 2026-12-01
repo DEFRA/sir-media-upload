@@ -1,6 +1,5 @@
 import constants from '../../utils/constants.js'
 import fs from 'node:fs'
-import { getUploadContainerClient } from '../../services/blob-storage.js'
 // import path from 'node:path'
 // import dirname from '../../../dirname.cjs'
 import { hasValidSirId, removeSirIdFromSession, getThumbnailsBySirId, markSirIdAsSubmitted, getInvalidSirIdRedirectUrl } from '../../utils/upload-session-helpers.js'
@@ -14,16 +13,6 @@ const handlers = {
 
     const sirid = request.query.sirid
     const thumbnails = getThumbnailsBySirId(request)
-    for (const thumbnail of thumbnails) {
-      if (thumbnail.provenance?.blobPath) {
-        try {
-          const container = await getUploadContainerClient()
-          await container.getBlockBlobClient(thumbnail.provenance.blobPath).deleteIfExists()
-        } catch (err) {
-          console.error('Unable to delete provenance input blob')
-        }
-      }
-    }
     thumbnails.forEach((thumbnail) => {
       try {
         const localThumbnailDir = thumbnail.localThumbnailDir

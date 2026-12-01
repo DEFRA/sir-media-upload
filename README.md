@@ -2,31 +2,17 @@
 
 Media upload web app for Smart Incident Reporting
 
-## Provenance detection spike
+## Content Safety image URLs
 
-The spike defaults to enabled for supported photo uploads after malware scanning.
-Set `PROVENANCE_DETECTION_ENABLED=false` to disable it; leaving it unset enables
-the check. It uses the existing AI APIM host
-and credentials. APIM must expose
-`/contentsafety/provenance:detect` and `/contentsafety/provenance/operations/{id}`
-for API version `2026-07-01-preview`. Confirm the routes, preview availability
-and permissions in the target environment when testing. These routes have not
-been verified against the deployed APIM service. If unavailable, the page shows
-that the check could not be completed.
+On Send photos, image moderation sends `image.blobUrl` through the existing AI
+APIM endpoint. It uses the plain blob URL, not a SAS-signed URL. The Content
+Safety backend resource must have a system-assigned managed identity with
+Storage Blob Data Contributor or Owner access to the upload storage resource,
+and storage networking must allow access. These permissions belong to the
+Content Safety resource behind APIM, not the local application.
 
-The check uses a short-lived read SAS, so `AZURE_STORAGE_ACCESS_KEY` and storage
-support for shared-key SAS are required. The Content Safety service must be able
-to reach the storage account. Detection runs on the malware-cleared original,
-before conversion. JPEG, PNG, GIF and WebP are supported; other formats are
-shown as unsupported. Results appear only on the Your photos page and do not
-affect moderation or the submitted report.
-
-The original is temporarily retained under `quarantine/provenance/` while the
-asynchronous operation runs. It is deleted when the result is retrieved, the
-photo is removed, or the upload completes. Configure a storage lifecycle rule
-to expire abandoned blobs under that prefix, including for expired sessions or
-failed deletions. A check times out after 10 minutes when the page is polled.
-No detected provenance is not evidence that an image is not AI-generated.
+See Microsoft's [image moderation setup](https://learn.microsoft.com/en-us/azure/ai-services/content-safety/quickstart-image).
+The managed-identity flow still needs live verification in the target environment.
 
 ## License
 

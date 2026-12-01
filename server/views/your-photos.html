@@ -29,19 +29,6 @@
                 </dt>
                 <dd class="govuk-summary-list__value">
                     <img src="{{ appPathPrefix }}{{ photo.thumbLoc }}" alt="Uploaded thumbnail" style="width:100%;height:auto;">
-                    {% if photo.provenance %}
-                    <div class="govuk-body" data-provenance-index="{{ photo.index }}" aria-live="polite">
-                        <strong>Image provenance check</strong>
-                        <p data-provenance-status>
-                          {% if photo.provenance.status == 'pending' %}Checking image provenance.
-                          {% elif photo.provenance.status == 'complete' %}Check complete.
-                          {% elif photo.provenance.status == 'unsupported' %}This image format is not supported by the provenance check.
-                          {% else %}The provenance check could not be completed.{% endif %}
-                        </p>
-                        <pre data-provenance-result style="white-space:pre-wrap;overflow-wrap:anywhere;">{{ photo.provenance.displayResult }}</pre>
-                        <p>Not finding a provenance signal does not mean an image was not AI-generated.</p>
-                    </div>
-                    {% endif %}
                 </dd>
                 <dd class="govuk-summary-list__actions vertical-align-top">
                     <form method="post" action="#" style="display:inline;">
@@ -52,11 +39,6 @@
             </div>
         </dl>
         {% endfor %}
-        {% if provenancePending %}
-        <p class="govuk-body" id="provenance-poll" data-url="{{ appPathPrefix }}/your-photos/provenance?sirid={{ sirid | urlencode }}">
-            <a class="govuk-link" href="{{ appPathPrefix }}/your-photos?sirid={{ sirid | urlencode }}">Refresh to check provenance results</a>
-        </p>
-        {% endif %}
 
         {% if remainingPhotos > 0 %}
             <p class="govuk-body">
