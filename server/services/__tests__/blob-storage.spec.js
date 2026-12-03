@@ -67,6 +67,7 @@ describe('blob-storage', () => {
     describe('when no storage access key is configured', () => {
       it('should use DefaultAzureCredential', async () => {
         setupMocks()
+        config.storageAccessKey = undefined
 
         await getUploadContainerClient()
 
