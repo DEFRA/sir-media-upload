@@ -50,6 +50,8 @@ const schema = Joi.object().keys({
   apimAISecret: Joi.string().required(),
   apimAITenantId: Joi.string().required(),
   apimAIEndpoint: Joi.string().required(),
+  contentSafetyEndpoint: Joi.string().uri({ scheme: ['https'] }).optional(),
+  contentSafetyKey: Joi.string().optional(),
   sirIdTesting: Joi.string().optional(),
   appPathPrefix: Joi.string().default('/media')
 })
@@ -78,6 +80,8 @@ const config = {
   apimAISecret: process.env.APIM_AI_SECRET,
   apimAITenantId: process.env.APIM_AI_TENANT_ID,
   apimAIEndpoint: process.env.APIM_AI_ENDPOINT,
+  contentSafetyEndpoint: process.env.CONTENT_SAFETY_ENDPOINT,
+  contentSafetyKey: process.env.CONTENT_SAFETY_KEY,
   sirIdTesting: process.env.SIR_ID_TESTING,
   appPathPrefix: process.env.APP_PATH_PREFIX
 }

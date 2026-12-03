@@ -9,7 +9,13 @@ import sharp from 'sharp'
 import heicConvert from 'heic-convert'
 import * as addPhoto from '../media/add-a-photo.js'
 import { getUploadContainerClient } from '../../services/blob-storage.js'
+import provenanceChecker from '../../services/provenance-checker.js'
 import config from '../../utils/config.js'
+
+jest.mock('../../services/provenance-checker.js', () => ({
+  __esModule: true,
+  default: { detect: jest.fn().mockResolvedValue({ outcome: 'Unavailable' }) }
+}))
 
 jest.mock('../../services/blob-storage.js', () => ({
   getUploadContainerClient: jest.fn()
@@ -659,6 +665,37 @@ describe(baseUrl, () => {
         jest.spyOn(addPhoto, 'streamToBuffer').mockResolvedValue(mockValidPng)
       })
 
+      it('checks the scanned original and stores its result for the photos page', async () => {
+        const scanDelete = jest.fn().mockResolvedValue()
+        const scanTags = jest.fn().mockResolvedValue({ tags: { 'Malware Scanning scan result': 'No threats found' } })
+        const uploadData = jest.fn().mockResolvedValue()
+        getUploadContainerClient.mockResolvedValue({
+          getBlockBlobClient: blobPath => ({
+            url: `https://storage.example/${blobPath}`,
+            uploadData,
+            getTags: scanTags,
+            deleteIfExists: scanDelete
+          })
+        })
+        const detect = jest.spyOn(provenanceChecker, 'detect').mockImplementation(async () => {
+          expect(scanTags).toHaveBeenCalled()
+          expect(scanDelete).not.toHaveBeenCalled()
+          return { outcome: 'NoProvenanceDetected' }
+        })
+
+        const form = createForm('original.png', mockValidPng, 'image/png')
+        const response = await submitPostRequest({
+          url,
+          payload: form.getBuffer(),
+          headers: form.getHeaders()
+        }, 302)
+        const thumbnails = response.request.yar.get('existing-uploads')['test-session-id'].thumbnails
+
+        expect(detect).toHaveBeenCalledWith(expect.stringMatching(/\/quarantine\/test-session-id\/\.scan-\d+\.png$/), '.png')
+        expect(thumbnails[0].provenance).toEqual({ outcome: 'NoProvenanceDetected' })
+        expect(scanDelete).toHaveBeenCalled()
+      })
+
       it('should create thumbnail directory if missing', async () => {
         jest.spyOn(fs, 'existsSync').mockReturnValue(false)
         const mkdirSpy = jest.spyOn(fs, 'mkdirSync').mockImplementation(() => {})
@@ -937,6 +974,7 @@ describe(baseUrl, () => {
       })
 
       it('should handle malware detection errors gracefully', async () => {
+        provenanceChecker.detect.mockClear()
         const form = createForm('malicious-file.png', mockValidPng)
 
         getUploadContainerClient.mockResolvedValue({
@@ -954,6 +992,7 @@ describe(baseUrl, () => {
         }, 200)
 
         expect(response.result).toContain('The selected file contains a virus')
+        expect(provenanceChecker.detect).not.toHaveBeenCalled()
       })
 
       it('should delete scan blob when malware is detected', async () => {

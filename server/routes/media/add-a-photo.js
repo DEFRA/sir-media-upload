@@ -6,6 +6,7 @@ import path from 'node:path'
 import dirname from '../../../dirname.cjs'
 import { getUploadContainerClient } from '../../services/blob-storage.js'
 import { fileMalwareCheck } from '../../services/file-malware-checker.js'
+import provenanceChecker from '../../services/provenance-checker.js'
 import { extractImageMetadata } from '../../utils/image-metadata-helpers.js'
 import { addSirIdToQueryString, hasValidSirId, getThumbnailsBySirId, addThumbnailBySirId, getInvalidSirIdRedirectUrl } from '../../utils/upload-session-helpers.js'
 
@@ -217,6 +218,8 @@ async function handleFileUpload (request, uploadId) {
     }
     throw malwareError
   }
+  const provenance = await provenanceChecker.detect(scanBlobClient.url, originalExt)
+
   // Delete the temp scan file after passing scan
   await scanBlobClient.deleteIfExists()
 
@@ -273,7 +276,8 @@ async function handleFileUpload (request, uploadId) {
     localFilename: `${uploadId}/${thumbnailName}`,
     localThumbnailDir: thumbDir,
     dateTaken,
-    geotag
+    geotag,
+    provenance
   }
 }
 
@@ -312,9 +316,9 @@ const handlers = {
     }
 
     try {
-      const { finalFilename, fileSizeBytes, aiCheckerImage, thumbnailBlobPath, localFilename, localThumbnailDir, dateTaken, geotag } = await handleFileUpload(request, uploadId)
+      const { finalFilename, fileSizeBytes, aiCheckerImage, thumbnailBlobPath, localFilename, localThumbnailDir, dateTaken, geotag, provenance } = await handleFileUpload(request, uploadId)
       const thumbLoc = `/public/thumbnails/${localFilename}`
-      addThumbnailBySirId(request, { finalFilename, thumbLoc, thumbnailBlobPath, fileSizeBytes, aiCheckerImage, localThumbnailDir, dateTaken, geotag })
+      addThumbnailBySirId(request, { finalFilename, thumbLoc, thumbnailBlobPath, fileSizeBytes, aiCheckerImage, localThumbnailDir, dateTaken, geotag, provenance })
 
       const redirectUrl = addSirIdToQueryString(request, constants.routes.YOUR_PHOTOS)
 

@@ -21,6 +21,9 @@ const handlers = {
       thumbnails: thumbnails.map((files, index) => ({
         ...files,
         filename: files.finalFilename.split('/').pop(),
+        provenanceResponse: files.provenance?.response !== undefined
+          ? JSON.stringify(files.provenance.response, null, 2)
+          : null,
         index
       })),
       remainingPhotos,

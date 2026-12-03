@@ -29,6 +29,10 @@
                 </dt>
                 <dd class="govuk-summary-list__value">
                     <img src="{{ appPathPrefix }}{{ photo.thumbLoc }}" alt="Uploaded thumbnail" style="width:100%;height:auto;">
+                    {% if photo.provenanceResponse %}
+                    <p class="govuk-body"><strong>Full provenance API response</strong></p>
+                    <pre style="white-space:pre-wrap;overflow-wrap:anywhere;">{{ photo.provenanceResponse }}</pre>
+                    {% endif %}
                 </dd>
                 <dd class="govuk-summary-list__actions vertical-align-top">
                     <form method="post" action="#" style="display:inline;">
