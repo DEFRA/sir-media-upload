@@ -8,7 +8,7 @@ const AI_REVIEW_SEVERITIES = new Set([4, 6])
 const tokenEndpoint = `https://login.microsoftonline.com/${config.apimAITenantId}/oauth2/v2.0/token`
 const contentSafetyAPIMEndpoint = `https://${config.apimAIEndpoint}/contentsafety/image:analyze/v1.0?api-version=2024-09-01`
 
-const getAccessToken = async () => {
+export const getAccessToken = async (timeout) => {
   try {
     const formData = {
       grant_type: 'client_credentials',
@@ -22,7 +22,8 @@ const getAccessToken = async () => {
         'Content-Type': 'application/x-www-form-urlencoded'
       },
       payload: new URLSearchParams(formData).toString(),
-      json: true
+      json: true,
+      timeout
     })
 
     return response.payload.access_token

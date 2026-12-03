@@ -126,6 +126,60 @@ describe(baseUrl, () => {
       expect(response.payload).toContain(`${config.appPathPrefix}/public/thumbnails/upload-id-1.jpg`)
     })
 
+    it('shows provenance markers and explains that no signal is not proof of origin', async () => {
+      const thumbnails = [
+        { ...mockThumbnails[0], provenance: { outcome: 'ProvenanceDetected', results: [{ type: 'C2PA', provider: 'Microsoft', modelName: '<model>' }] } },
+        { ...mockThumbnails[1], provenance: { outcome: 'NoProvenanceDetected' } }
+      ]
+      const response = await submitGetRequest({ url }, header, constants.statusCodes.OK, {
+        'existing-uploads': { 'test-session-id': { thumbnails } }
+      })
+
+      expect(response.payload).toContain('Provenance detected.')
+      expect(response.payload).toContain('C2PA')
+      expect(response.payload).toContain('Microsoft')
+      expect(response.payload).toContain('&lt;model&gt;')
+      expect(response.payload).toContain('This does not mean the image is not AI-generated.')
+    })
+
+    it('distinguishes unsupported images from an unavailable check', async () => {
+      const thumbnails = [
+        { ...mockThumbnails[0], provenance: { outcome: 'UnsupportedFormat' } },
+        { ...mockThumbnails[1], provenance: { outcome: 'Unavailable' } }
+      ]
+      const response = await submitGetRequest({ url }, header, constants.statusCodes.OK, {
+        'existing-uploads': { 'test-session-id': { thumbnails } }
+      })
+
+      expect(response.payload).toContain('This image format is not supported by the provenance check.')
+      expect(response.payload).toContain('The provenance check could not provide a result.')
+    })
+
+    it('renders the full provenance response as escaped JSON', async () => {
+      const provenanceResponse = {
+        id: 'operation-test-id',
+        kind: 'Detect',
+        status: 'Succeeded',
+        lastUpdatedAt: '2026-01-01T00:00:04Z',
+        result: { outcome: 'NoProvenanceDetected' },
+        additionalField: '<script>alert("test")</script>'
+      }
+      const thumbnails = [{
+        ...mockThumbnails[0],
+        provenance: { outcome: 'NoProvenanceDetected', response: provenanceResponse }
+      }]
+      const response = await submitGetRequest({ url }, header, constants.statusCodes.OK, {
+        'existing-uploads': { 'test-session-id': { thumbnails } }
+      })
+
+      expect(response.payload).toContain('Full provenance API response')
+      expect(response.payload).toContain('operation-test-id')
+      expect(response.payload).toContain('lastUpdatedAt')
+      expect(response.payload).toContain('2026-01-01T00:00:04Z')
+      expect(response.payload).toContain('&lt;script&gt;')
+      expect(response.payload).not.toContain('<script>alert')
+    })
+
     it('should show "Add a photo" link when no photos added', async () => {
       const response = await submitGetRequest({ url }, header, constants.statusCodes.OK, {})
       expect(response.payload).toContain('Add a photo')
