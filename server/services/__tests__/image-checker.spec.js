@@ -4,8 +4,7 @@ import wreck from '@hapi/wreck'
 import config from '../../utils/config.js'
 
 jest.mock('../blob-storage.js', () => ({
-  getUploadContainerClient: jest.fn(),
-  getAIImageBlobUrl: jest.fn()
+  getUploadContainerClient: jest.fn()
 }))
 
 jest.mock('@hapi/wreck', () => ({
@@ -65,7 +64,7 @@ describe('image-checker', () => {
     expect(wreck.post).toHaveBeenCalledTimes(2)
   })
 
-  it('sends the plain blob URL to the AI checker without generating a SAS token', async () => {
+  it('sends the plain blob URL to the AI checker', async () => {
     const container = createContainer()
     mockTokenCall()
     mockImageAnalyzeCall([])
@@ -75,7 +74,6 @@ describe('image-checker', () => {
 
     const imageAnalyzeCallArgs = wreck.post.mock.calls[1]
     const payload = JSON.parse(imageAnalyzeCallArgs[1].payload)
-    expect(blobStorage.getAIImageBlobUrl).not.toHaveBeenCalled()
     expect(payload.image).toEqual({ blobUrl: 'https://storage-account/sir-media-uploads/a.jpg' })
   })
 
